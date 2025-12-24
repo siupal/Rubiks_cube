@@ -1,0 +1,112 @@
+body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #1e1e1e;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #ffffff;
+}
+
+canvas {
+    display: block;
+}
+
+#ui-container {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    background: rgba(30, 30, 30, 0.85);
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(5px);
+    width: 250px;
+    pointer-events: auto;
+    user-select: none;
+}
+
+h1 {
+    margin: 0 0 15px 0;
+    font-size: 24px;
+    text-align: center;
+    color: #4da6ff;
+    text-shadow: 0 0 10px #4da6ff, 0 0 20px #4da6ff;
+    letter-spacing: 2px;
+}
+
+.controls-section {
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 16px;
+    font-weight: bold;
+    color: #fff;
+    text-shadow: 0 0 5px rgba(255,255,255,0.5);
+}
+
+input[type=range] {
+    width: 100%;
+    cursor: pointer;
+}
+
+.controls {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 15px;
+}
+
+#status-message {
+    text-align: center;
+    color: #00ff88;
+    min-height: 24px;
+    margin-bottom: 10px;
+    font-weight: bold;
+    text-shadow: 0 0 8px #00ff88;
+}
+
+button {
+    background: #4da6ff;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 15px;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.2s;
+    outline: none;
+    box-shadow: 0 0 10px rgba(77, 166, 255, 0.3);
+}
+
+button:hover {
+    background: #3390e6;
+    box-shadow: 0 0 15px rgba(77, 166, 255, 0.6);
+}
+
+button:active {
+    transform: scale(0.95);
+}
+
+.instructions {
+    font-size: 14px;
+    color: #ccc;
+    line-height: 1.5;
+}
+
+.instructions p {
+    margin: 0 0 5px 0;
+    font-weight: bold;
+    color: #ddd;
+}
+
+.instructions ul {
+    margin: 0;
+    padding-left: 20px;
+}
+
+.instructions li {
+    margin-bottom: 4px;
+}
