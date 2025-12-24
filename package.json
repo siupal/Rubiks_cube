@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "@tweenjs/tween.js": "^25.0.0",
+    "postprocessing": "^6.38.2",
+    "three": "^0.182.0",
+    "three-orbit-controls": "^82.1.0"
+  }
+}

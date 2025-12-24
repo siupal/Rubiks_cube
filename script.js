@@ -36,6 +36,22 @@ const statusEl = document.getElementById('status-message');
 const dimensionSlider = document.getElementById('dimension-slider');
 const dimensionValue = document.getElementById('dimension-value');
 
+// 悬停高亮材质
+const highlightMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    opacity: 0.3,
+    transparent: true,
+    side: THREE.DoubleSide
+});
+let highlightMesh = null;
+
+function createHighlightMesh() {
+    const geometry = new THREE.BoxGeometry(TOTAL_SIZE, TOTAL_SIZE, TOTAL_SIZE);
+    highlightMesh = new THREE.Mesh(geometry, highlightMaterial);
+    highlightMesh.visible = false;
+    scene.add(highlightMesh);
+}
+
 init();
 animate();
 
@@ -93,15 +109,24 @@ function init() {
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
     controls.enablePan = false; 
+    // 关键修复：配置鼠标按键，使右键也可以旋转视角
+    controls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.ROTATE
+    };
 
     // 7. 创建魔方
     createRubiksCube(dimension);
+    createHighlightMesh(); // 显式初始化高亮网格
 
     // 8. 事件监听
     window.addEventListener('resize', onWindowResize);
-    renderer.domElement.addEventListener('mousedown', onMouseDown);
-    renderer.domElement.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
+    
+    // 使用 pointerdown 并开启 capture 捕获模式，确保在 OrbitControls 之前拦截事件
+    renderer.domElement.addEventListener('pointerdown', onMouseDown, { capture: true });
+    renderer.domElement.addEventListener('pointermove', onMouseMove);
+    window.addEventListener('pointerup', onMouseUp);
     
     document.getElementById('btn-scramble').addEventListener('click', scrambleCube);
     document.getElementById('btn-solve').addEventListener('click', solveCube);
@@ -253,102 +278,149 @@ function onWindowResize() {
 
 // --- 交互核心逻辑 ---
 
+// 悬停高亮材质
+// const highlightMaterial = ... (Moved to top)
+// let highlightMesh = null; (Moved to top)
+// function createHighlightMesh() { ... } (Moved to top)
+
 function onMouseDown(event) {
-    if (isRotating || isAutoPlaying) return; 
+    if (isAutoPlaying) return; 
+    if (isRotating) return;
 
-    event.preventDefault(); 
+    // 不再调用 preventDefault，因为 pointer events 可能需要默认行为
+    // event.preventDefault(); 
     
-    // 如果点击的是 UI 区域，不处理 3D
-    // 但 Raycaster 不会穿透 UI div 如果 pointer-events 设置正确。
-    // 我们在这里只检测 Canvas 上的点击
+    try {
+        const rect = renderer.domElement.getBoundingClientRect();
+        mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-    const rect = renderer.domElement.getBoundingClientRect();
-    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObjects(cubes);
 
-    raycaster.setFromCamera(mouse, camera);
-    const intersects = raycaster.intersectObjects(cubes);
+        if (intersects.length > 0) {
+            // 核心：点击到魔方时，禁用视角控制器，并停止冒泡（虽然 enabled=false 应该足够）
+            controls.enabled = false;
+            event.stopPropagation(); // 尝试阻止事件传递给 OrbitControls
+            
+            isDragging = true;
+            selectedCube = intersects[0].object;
+            intersectPoint = intersects[0].point;
+            
+            intersectFaceNormal = intersects[0].face.normal.clone();
+            intersectFaceNormal.applyQuaternion(selectedCube.quaternion).round();
 
-    if (intersects.length > 0) {
-        controls.enabled = false;
-        isDragging = true;
-        selectedCube = intersects[0].object;
-        intersectPoint = intersects[0].point;
-        
-        // 获取法线并转换到世界坐标
-        intersectFaceNormal = intersects[0].face.normal.clone();
-        intersectFaceNormal.applyQuaternion(selectedCube.quaternion).round();
-
-        startMouse.x = event.clientX;
-        startMouse.y = event.clientY;
+            startMouse.x = event.clientX;
+            startMouse.y = event.clientY;
+            
+            if (highlightMesh) highlightMesh.visible = false;
+        } else {
+            // 没点到魔方，确保控制器启用
+            controls.enabled = true;
+        }
+    } catch (e) {
+        console.error("MouseDown Error:", e);
+        isDragging = false;
+        controls.enabled = true;
     }
 }
 
 function onMouseMove(event) {
-    if (!isDragging || !selectedCube) return;
-
-    const deltaX = event.clientX - startMouse.x;
-    const deltaY = event.clientY - startMouse.y;
-
-    if (Math.abs(deltaX) < 10 && Math.abs(deltaY) < 10) return;
-
-    let moveDir = new THREE.Vector2(deltaX, deltaY).normalize();
-    
-    // 候选轴逻辑 (同前)
-    const possibleAxes = [];
-    if (Math.abs(intersectFaceNormal.x) > 0.5) { 
-        possibleAxes.push({ axis: 'y', screenDir: getScreenDirection(new THREE.Vector3(0, 1, 0)) });
-        possibleAxes.push({ axis: 'z', screenDir: getScreenDirection(new THREE.Vector3(0, 0, 1)) });
-    } else if (Math.abs(intersectFaceNormal.y) > 0.5) { 
-        possibleAxes.push({ axis: 'x', screenDir: getScreenDirection(new THREE.Vector3(1, 0, 0)) });
-        possibleAxes.push({ axis: 'z', screenDir: getScreenDirection(new THREE.Vector3(0, 0, 1)) });
-    } else { 
-        possibleAxes.push({ axis: 'x', screenDir: getScreenDirection(new THREE.Vector3(1, 0, 0)) });
-        possibleAxes.push({ axis: 'y', screenDir: getScreenDirection(new THREE.Vector3(0, 1, 0)) });
+    // 处理悬停高亮
+    if (!isDragging && !isRotating && !isAutoPlaying) {
+        try {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(cubes);
+            
+            if (intersects.length > 0) {
+                if (!highlightMesh) createHighlightMesh();
+                highlightMesh.position.copy(intersects[0].object.position);
+                highlightMesh.rotation.copy(intersects[0].object.rotation);
+                highlightMesh.visible = true;
+                document.body.style.cursor = 'pointer';
+            } else {
+                if (highlightMesh) highlightMesh.visible = false;
+                document.body.style.cursor = 'default';
+            }
+        } catch(e) {}
+        return;
     }
 
-    let bestMatch = null;
-    let maxDot = -1;
+    if (!isDragging || !selectedCube) return;
 
-    possibleAxes.forEach(item => {
-        const dot = Math.abs(moveDir.dot(item.screenDir));
-        if (dot > maxDot) {
-            maxDot = dot;
-            bestMatch = item;
-        }
-    });
+    try {
+        const deltaX = event.clientX - startMouse.x;
+        const deltaY = event.clientY - startMouse.y;
 
-    if (bestMatch && maxDot > 0.5) { 
-        const dragAxis = bestMatch.axis;
-        let rotationAxis;
-        let rotationDirection = moveDir.dot(bestMatch.screenDir) > 0 ? 1 : -1;
+        if (Math.abs(deltaX) < 5 && Math.abs(deltaY) < 5) return;
+
+        let moveDir = new THREE.Vector2(deltaX, deltaY).normalize();
         
-        let normalAxis;
-        if (Math.abs(intersectFaceNormal.x) > 0.5) normalAxis = 'x';
-        else if (Math.abs(intersectFaceNormal.y) > 0.5) normalAxis = 'y';
-        else normalAxis = 'z';
-
-        if (normalAxis === 'x') {
-            if (dragAxis === 'y') rotationAxis = 'z';
-            if (dragAxis === 'z') rotationAxis = 'y';
-        } else if (normalAxis === 'y') {
-            if (dragAxis === 'x') rotationAxis = 'z';
-            if (dragAxis === 'z') rotationAxis = 'x';
-        } else if (normalAxis === 'z') {
-            if (dragAxis === 'x') rotationAxis = 'y';
-            if (dragAxis === 'y') rotationAxis = 'x';
+        // 候选轴逻辑
+        const possibleAxes = [];
+        if (Math.abs(intersectFaceNormal.x) > 0.5) { 
+            possibleAxes.push({ axis: 'y', screenDir: getScreenDirection(new THREE.Vector3(0, 1, 0)) });
+            possibleAxes.push({ axis: 'z', screenDir: getScreenDirection(new THREE.Vector3(0, 0, 1)) });
+        } else if (Math.abs(intersectFaceNormal.y) > 0.5) { 
+            possibleAxes.push({ axis: 'x', screenDir: getScreenDirection(new THREE.Vector3(1, 0, 0)) });
+            possibleAxes.push({ axis: 'z', screenDir: getScreenDirection(new THREE.Vector3(0, 0, 1)) });
+        } else { 
+            possibleAxes.push({ axis: 'x', screenDir: getScreenDirection(new THREE.Vector3(1, 0, 0)) });
+            possibleAxes.push({ axis: 'y', screenDir: getScreenDirection(new THREE.Vector3(0, 1, 0)) });
         }
 
-        // 经验修正系数 (同前)
-        if (normalAxis === 'x' && dragAxis === 'z') rotationDirection *= -1;
-        if (normalAxis === 'y' && dragAxis === 'z') rotationDirection *= -1;
-        if (normalAxis === 'z' && dragAxis === 'y') rotationDirection *= -1;
-        
-        if (intersectFaceNormal[normalAxis] < 0) rotationDirection *= -1;
-        
-        rotateLayer(selectedCube, rotationAxis, rotationDirection);
+        let bestMatch = null;
+        let maxDot = -1;
+
+        possibleAxes.forEach(item => {
+            const dot = Math.abs(moveDir.dot(item.screenDir));
+            if (dot > maxDot) {
+                maxDot = dot;
+                bestMatch = item;
+            }
+        });
+
+        if (bestMatch && maxDot > 0.3) { 
+            const dragAxis = bestMatch.axis;
+            let rotationAxis;
+            let rotationDirection = moveDir.dot(bestMatch.screenDir) > 0 ? 1 : -1;
+            
+            let normalAxis;
+            if (Math.abs(intersectFaceNormal.x) > 0.5) normalAxis = 'x';
+            else if (Math.abs(intersectFaceNormal.y) > 0.5) normalAxis = 'y';
+            else normalAxis = 'z';
+
+            if (normalAxis === 'x') {
+                if (dragAxis === 'y') rotationAxis = 'z';
+                if (dragAxis === 'z') rotationAxis = 'y';
+            } else if (normalAxis === 'y') {
+                if (dragAxis === 'x') rotationAxis = 'z';
+                if (dragAxis === 'z') rotationAxis = 'x';
+            } else if (normalAxis === 'z') {
+                if (dragAxis === 'x') rotationAxis = 'y';
+                if (dragAxis === 'y') rotationAxis = 'x';
+            }
+
+            // 经验修正系数
+            if (normalAxis === 'x' && dragAxis === 'z') rotationDirection *= -1;
+            if (normalAxis === 'y' && dragAxis === 'z') rotationDirection *= -1;
+            if (normalAxis === 'z' && dragAxis === 'y') rotationDirection *= -1;
+            
+            if (intersectFaceNormal[normalAxis] < 0) rotationDirection *= -1;
+            
+            rotateLayer(selectedCube, rotationAxis, rotationDirection);
+            isDragging = false;
+            selectedCube = null;
+            if (highlightMesh) highlightMesh.visible = false;
+        }
+    } catch (e) {
+        console.error("MouseMove Error:", e);
         isDragging = false;
-        selectedCube = null;
+        controls.enabled = true;
     }
 }
 
